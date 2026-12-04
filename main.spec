@@ -1,4 +1,4 @@
-﻿# -*- mode: python ; coding: utf-8 -*-
+# -*- mode: python ; coding: utf-8 -*-
 import sys
 import os
 
@@ -41,6 +41,9 @@ for _data_pkg in ('rembg', 'skimage'):
         datas += collect_data_files(_data_pkg)
     except Exception:
         pass
+
+if os.path.isfile('version.json'):
+    datas.append(('version.json', '.'))
 
 a = Analysis(
     ['main.py'],

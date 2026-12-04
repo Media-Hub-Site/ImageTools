@@ -64,23 +64,69 @@ jobs:
           Write-Host "Real-ESRGAN models and binaries ready for PyInstaller build."
           Get-ChildItem -Path $targetDir -Recurse | Select-Object Name
 
+      - name: Generate Release Tag Name and version.json
+        id: tag_name
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "release") {
+            $raw_tag = "${{ github.event.release.tag_name }}"
+          } elseif ("${{ github.ref }}" -match "refs/tags/") {
+            $raw_tag = "${{ github.ref_name }}"
+          } else {
+            $date = Get-Date -Format "yyyyMMdd-HHmm"
+            $raw_tag = "v1.1.5-$date"
+          }
+          $clean_ver = $raw_tag.TrimStart('v')
+          @{ version = $clean_ver } | ConvertTo-Json | Set-Content -Path "version.json" -Encoding utf8
+          Write-Host "Injected version.json: $clean_ver (Tag: $raw_tag)"
+          echo "TAG=$raw_tag" >> $env:GITHUB_OUTPUT
+          echo "CLEAN_VERSION=$clean_ver" >> $env:GITHUB_OUTPUT
+
       - name: Build Executable with PyInstaller
         run: pyinstaller main.spec
+
+      - name: Sign Executable Binary (Code Signing)
+        shell: pwsh
+        env:
+          MEDIAHUB_CERT_BASE64: ${{ secrets.MEDIAHUB_CERT_BASE64 }}
+          MEDIAHUB_CERT_PASSWORD: ${{ secrets.MEDIAHUB_CERT_PASSWORD }}
+        run: |
+          if (Test-Path "dist\MediaHub-ImageTools\MediaHub-ImageTools.exe") {
+            .\scripts\sign_binary.ps1 -FilePath "dist\MediaHub-ImageTools\MediaHub-ImageTools.exe"
+          } else {
+            Write-Error "No se encontró el ejecutable a firmar: dist\MediaHub-ImageTools\MediaHub-ImageTools.exe"
+            exit 1
+          }
 
       - name: Compress Build to ZIP
         run: |
           Compress-Archive -Path "dist\MediaHub-ImageTools\*" -DestinationPath "MediaHub-ImageTools.zip" -Force
 
-      - name: Generate Release Tag Name
-        id: tag_name
+      - name: Update Inno Setup AppVersion
+        shell: pwsh
         run: |
-          if ("${{ github.event_name }}" -eq "release") {
-            echo "TAG=${{ github.event.release.tag_name }}" >> $env:GITHUB_OUTPUT
-          } elseif ("${{ github.ref }}" -match "refs/tags/") {
-            echo "TAG=${{ github.ref_name }}" >> $env:GITHUB_OUTPUT
+          $ver = "${{ steps.tag_name.outputs.CLEAN_VERSION }}"
+          $issPath = (Resolve-Path "installer.iss").Path
+          $content = [System.IO.File]::ReadAllText($issPath) -replace '#define MyAppVersion ".*"', "#define MyAppVersion `"$ver`""
+          [System.IO.File]::WriteAllText($issPath, $content, (New-Object System.Text.UTF8Encoding $true))
+          Write-Host "Updated installer.iss AppVersion to $ver"
+
+      - name: Build Installer with Inno Setup
+        uses: Minionguyjpro/Inno-Setup-Action@v1.2.2
+        with:
+          path: installer.iss
+
+      - name: Sign Inno Setup Installer
+        shell: pwsh
+        env:
+          MEDIAHUB_CERT_BASE64: ${{ secrets.MEDIAHUB_CERT_BASE64 }}
+          MEDIAHUB_CERT_PASSWORD: ${{ secrets.MEDIAHUB_CERT_PASSWORD }}
+        run: |
+          if (Test-Path "Output\MediaHub-ImageTools-Setup.exe") {
+            .\scripts\sign_binary.ps1 -FilePath "Output\MediaHub-ImageTools-Setup.exe"
           } else {
-            $date = Get-Date -Format "yyyyMMdd-HHmm"
-            echo "TAG=v1.1.5-$date" >> $env:GITHUB_OUTPUT
+            Write-Error "No se encontró el instalador a firmar: Output\MediaHub-ImageTools-Setup.exe"
+            exit 1
           }
 
       - name: Publish Release Asset
@@ -90,6 +136,7 @@ jobs:
           name: "MediaHub-ImageTools ${{ steps.tag_name.outputs.TAG }}"
           files: |
             MediaHub-ImageTools.zip
+            Output/MediaHub-ImageTools-Setup.exe
           draft: false
           prerelease: false
         env:

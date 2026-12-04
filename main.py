@@ -12,6 +12,7 @@ if sys.stderr is None:
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from apps.media_converter.ui.image_tools_window import ImageToolsWindow
+from core.updater import schedule_update_check
 
 
 def global_exception_handler(exc_type, exc_value, exc_traceback):
@@ -33,6 +34,7 @@ def main():
     app = QApplication(sys.argv)
     window = ImageToolsWindow()
     window.show()
+    schedule_update_check(window)
     sys.exit(app.exec())
 
 

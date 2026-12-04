@@ -1,2 +1,2 @@
-APP_VERSION = "v1.5"
-GITHUB_REPO = "Alan-Dave/MediaHub_Converter"
+APP_VERSION = "v1.1.8"
+GITHUB_REPO = "Media-Hub-Site/ImageTools"
